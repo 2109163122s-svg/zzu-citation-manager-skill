@@ -235,7 +235,40 @@ def parse_manuscript_text(path: str):
         except ImportError:
             return None, 3, {"fatal": "no_backend", "message": "PyMuPDF not available"}
 
-    raw = open(path, encoding="utf-8", errors="replace").read()
+    if ext == ".docx":
+        try:
+            import docx  # type: ignore
+            doc = docx.Document(path)
+            cur_sec = "Body"
+            paras = []
+            for p in doc.paragraphs:
+                txt = norm_space(p.text)
+                if not txt:
+                    continue
+                sname = (p.style.name or "").lower() if p.style else ""
+                if sname.startswith("heading"):
+                    cur_sec = txt
+                    if re.match(r"^(?:References|Bibliography)\b", cur_sec, re.I):
+                        break
+                    continue
+                if re.match(r"^(?:References|Bibliography)\b", txt, re.I) and len(txt) <= 40:
+                    break
+                paras.append({"section": cur_sec, "text": txt})
+            if not paras:
+                return None, 4, {"fatal": "no_text", "message": "DOCX contains no readable paragraphs"}
+            return paras, 0, {}
+        except ImportError:
+            return None, 4, {"fatal": "unsupported_format", "message": "DOCX format requires python-docx"}
+        except Exception as exc:
+            return None, 4, {"fatal": "unsupported_format", "message": f"Failed to parse DOCX: {exc}"}
+
+    if ext in (".doc", ".odt", ".rtf", ".zip", ".xlsx", ".pptx"):
+        return None, 4, {"fatal": "unsupported_format", "message": f"Unsupported binary/archive format: {ext}"}
+
+    raw_bytes = open(path, "rb").read()
+    if raw_bytes.startswith(b"PK\x03\x04"):
+        return None, 4, {"fatal": "unsupported_format", "message": f"Binary ZIP/Office stream not supported for {ext or 'unknown'}"}
+    raw = raw_bytes.decode("utf-8", errors="replace")
     if ext == ".json":
         jd = json.load(open(path, encoding="utf-8"))
         if isinstance(jd, dict):
@@ -263,6 +296,9 @@ def parse_manuscript_text(path: str):
             raw = raw[:m_bib.start()]
         raw = re.sub(r"(\\((?:sub)*section\*?\{[^}]+\}))", r"\n\n\1\n\n", raw)
 
+    if ext not in (".tex", ".json", ".pdf", ".docx"):
+        raw = re.sub(r"(?m)^(#{1,6}\s+.+)$", r"\n\n\1\n\n", raw)
+
     cur_sec = "Body"
     paras = []
     for chunk in re.split(r"\n\s*\n", raw):
@@ -278,8 +314,12 @@ def parse_manuscript_text(path: str):
                     continue
                 c = rest
         elif c.startswith("#"):
-            cur_sec = c.lstrip("#").strip() or cur_sec
-            continue
+            lines = c.splitlines()
+            cur_sec = lines[0].lstrip("#").strip() or cur_sec
+            rest = "\n".join(lines[1:]).strip()
+            if not rest:
+                continue
+            c = rest
         if re.match(r"^(?:References|Bibliography)\b", cur_sec, re.I):
             break
         paras.append({"section": cur_sec, "text": norm_space(c)})
@@ -298,6 +338,12 @@ def cmd_inspect(input_dir: str, out_path: str | None):
         "contract_keys": [],
         "case": None,
     }
+    if not os.path.exists(input_dir) or not os.path.isdir(input_dir):
+        if out_path:
+            os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+            json.dump(info, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        print(json.dumps({"fatal": "not_found", "input_dir": os.path.abspath(input_dir)}, ensure_ascii=False, indent=2))
+        return 2
     if os.path.isdir(input_dir):
         for dp, _, fns in os.walk(input_dir):
             for fn in sorted(fns):
@@ -333,6 +379,9 @@ def cmd_inspect(input_dir: str, out_path: str | None):
     if out_path:
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
         json.dump(info, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    if not (info["manuscript_files"] or info["reference_files"] or info["instruction_files"]):
+        print(json.dumps({"fatal": "empty_input", "input_dir": os.path.abspath(input_dir)}, ensure_ascii=False, indent=2))
+        return 4
     print(json.dumps(info, ensure_ascii=False, indent=2))
     return 0
 
@@ -408,7 +457,10 @@ def cmd_parse(manuscript_path: str, ref_paths: list[str], out_dir: str):
         digest.append(f"- **{s['sent_id']}** (`{s['section']}`){hint}: {s['original']}")
     open(os.path.join(out_dir, "digest.md"), "w", encoding="utf-8").write("\n".join(digest) + "\n")
 
-    print(json.dumps({"out": os.path.abspath(out_dir), "sentences": len(sentences), "library_entries": len(library)}, ensure_ascii=False, indent=2))
+    if not sentences:
+        q = {"warning": "no_sentences", "sentences": 0, "message": "No sentences extracted from manuscript"}
+        json.dump(q, open(os.path.join(out_dir, "quality.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    print(json.dumps({"out": os.path.abspath(out_dir), "sentences": len(sentences), "library_entries": len(library), **({"warning": "no_sentences"} if not sentences else {})}, ensure_ascii=False, indent=2))
     return 0
 
 

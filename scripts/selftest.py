@@ -149,7 +149,66 @@ def main():
         run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(p7_dir, "manuscript.json"), "--library", d7_p, "--style", "gbt7714", "--out", dr7_p])
         run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(p7_dir, "manuscript.json"), d7_p, dr7_p, "--strict"])
 
-    print("ALL 25 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
+        # 26. P0-1: Markdown heading without blank line preserves body & zero-sentence writes quality.json
+        nb_md = os.path.join(td, "noblank.md")
+        open(nb_md, "w", encoding="utf-8").write("# Introduction\nFirst claim [1].\n# Methods\nSecond claim [2].\n")
+        nb_dir = os.path.join(td, "nb_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", nb_md, "--refs", bib_p, "--out", nb_dir])
+        nb_ms = json.load(open(os.path.join(nb_dir, "manuscript.json"), encoding="utf-8"))
+        assert nb_ms["sentences_count"] == 2 and nb_ms["sentences"][0]["section"] == "Introduction" and nb_ms["sentences"][1]["section"] == "Methods", nb_ms
+        empty_md = os.path.join(td, "empty.md")
+        open(empty_md, "w", encoding="utf-8").write("# Only Heading\n")
+        em_dir = os.path.join(td, "em_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", empty_md, "--refs", bib_p, "--out", em_dir])
+        assert os.path.exists(os.path.join(em_dir, "quality.json"))
+
+        # 27. P0-2: Different Chinese-order authors (Wang Ben vs Li Ben) without DOI must NOT merge
+        cn_lib = os.path.join(td, "cn_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "wb", "authors": ["Wang Ben"], "title": "Deep Learning for Protein Folding Prediction", "year": "2022", "venue": "J Bio", "doi": ""},
+            {"raw_id": "lb", "authors": ["Li Ben"], "title": "Deep Learning for Protein Structure Prediction", "year": "2022", "venue": "J Bio", "doi": ""},
+        ]}, open(cn_lib, "w", encoding="utf-8"))
+        cn_ded = os.path.join(td, "cn_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", cn_lib, "--out", cn_ded])
+        assert len(json.load(open(cn_ded, encoding="utf-8"))["entries"]) == 2
+
+        # 28. P0-3: [1, 2] spacing normalization sets reason & passes verify_citations --strict
+        sp_md = os.path.join(td, "sp.md")
+        open(sp_md, "w", encoding="utf-8").write("First claim [1, 2].")
+        sp_dir = os.path.join(td, "sp_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", sp_md, "--refs", bib_p, "--out", sp_dir])
+        sp_dr = os.path.join(td, "sp_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(sp_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", sp_dr])
+        run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(sp_dir, "manuscript.json"), dedup_p, sp_dr, "--strict"])
+
+        # 29. P1-4: Unresolved \cite{ghost2024} fails verify_citations with unresolved_cite_key
+        gh_md = os.path.join(td, "gh.md")
+        open(gh_md, "w", encoding="utf-8").write("Missing key \\cite{ghost2024} and real \\cite{vaswani_preprint}.")
+        gh_dir = os.path.join(td, "gh_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", gh_md, "--refs", bib_p, "--out", gh_dir])
+        gh_dr = os.path.join(td, "gh_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(gh_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", gh_dr])
+        assert len(json.load(open(gh_dr, encoding="utf-8"))["unresolved_citations"]) == 1
+        gh_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(gh_dir, "manuscript.json"), dedup_p, gh_dr, "--strict"], expect_rc=1))
+        assert any(e["code"] == "unresolved_cite_key" for e in gh_qa["errors"])
+
+        # 30. P1-5, P1-6, P1-7, P2-8, P2-9, P2-10, P2-11, P2-12:
+        # Check manuscript_cited.md keeps ## headings, unused_entries=[], empty array coerce -> [], inspect missing rc=2, binary PK\x03\x04 -> rc=4, GB/T [C]// + DOI:
+        run([sys.executable, os.path.join(SCRIPTS, "make_result.py"), "finalize", "--case", case_p, "--manuscript", os.path.join(nb_dir, "manuscript.json"), "--library", dedup_p, "--draft", dr7_p, "--qa", qa_p, "--out", os.path.join(td, "nb_out", "result.json")])
+        nb_cited = open(os.path.join(td, "nb_out", "manuscript_cited.md"), encoding="utf-8").read()
+        assert "## Introduction" in nb_cited or "## Methods" in nb_cited or "## References" in nb_cited
+        fin_nb = json.load(open(os.path.join(td, "nb_out", "result.json"), encoding="utf-8"))
+        assert fin_nb["verification_scope"] == "offline_syntax_only" and fin_nb["doi_online_verified"] is False
+        assert fin_nb["unused_entries"] and fin_nb["unresolved"] == []
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "inspect", "--input-dir", os.path.join(td, "missing_dir")], expect_rc=2)
+        fake_docx = os.path.join(td, "fake.docx")
+        open(fake_docx, "wb").write(b"PK\x03\x04dummy")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", fake_docx, "--out", os.path.join(td, "fk_out")], expect_rc=4)
+        # GB/T 7714 conference [C]// + DOI: + uppercase author surname
+        fmt_gbt = json.loads(run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "format", "--library", dedup_p, "--style", "gbt7714"]))
+        assert any("[C]//" in x and "DOI: " in x and "VASWANI A" in x for x in fmt_gbt), fmt_gbt
+
+    print("ALL 30 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
     return 0
 
 

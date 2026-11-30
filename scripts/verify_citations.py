@@ -25,6 +25,7 @@ import sys
 DOI_VALID_RE = re.compile(r"^10\.\d{4,9}/[-._;()/:A-Za-z0-9]+$")
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX|PLACEHOLDER)\b", re.I)
 BRACKET_RE = re.compile(r"\[\s*(\d+(?:\s*[,–\-−]\s*\d+)*)\s*\]")
+LATEX_CITE_OUT_RE = re.compile(r"\\cite[a-zA-Z]*\{([^}]+)\}")
 GBT_TAG_RE = re.compile(r"\[(?:J|C|M|D|R|S|P|EB/OL|N)\]")
 
 
@@ -58,6 +59,9 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
         if sid not in edits_map:
             errors.append({"code": "missing_sentence", "sent_id": sid, "detail": f"Sentence {sid} missing from manuscript_edits[]"})
 
+    if not orig_sents:
+        errors.append({"code": "empty_manuscript", "detail": "No sentences found in manuscript.json"})
+
     seen_seq_order = []
     cited_nums = set()
     modified_cnt = 0
@@ -83,6 +87,10 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             modified_cnt += 1
             if not reason or len(reason) < 4:
                 errors.append({"code": "missing_edit_reason", "sent_id": sid, "detail": f"Modified sentence {sid} requires non-empty reason"})
+
+        for m_lc in LATEX_CITE_OUT_RE.finditer(upd):
+            errors.append({"code": "unresolved_cite_key", "sent_id": sid, "raw": m_lc.group(0),
+                           "detail": f"Unresolved LaTeX citation {m_lc.group(0)} remains in {sid}"})
 
         for n in expand_bracket_nums(upd):
             cited_nums.add(n)
@@ -133,6 +141,11 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             msg = {"code": "orphan_reference", "num": rn, "detail": f"Reference [{rn}] in references[] is never cited in text"}
             (errors if pedantic else warnings).append(msg)
 
+    # Check unused library entries
+    for ue in draft.get("unused_entries") or []:
+        warnings.append({"code": "unused_library_entry", "canonical_id": ue.get("canonical_id"),
+                         "detail": f"Library entry {ue.get('canonical_id')} ({(ue.get('title') or '')[:40]}) was not cited in manuscript"})
+
     # Check dedup_log for conflicting DOIs
     for dl in draft.get("dedup_log") or []:
         kid, mid = dl.get("kept_id"), dl.get("merged_raw_id")
@@ -148,6 +161,8 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
     return {
         "schema": "weekly-skill.citation_qa/1",
         "mode": "pedantic" if pedantic else ("strict" if strict else "standard"),
+        "verification_scope": "offline_syntax_only",
+        "doi_online_verified": False,
         "all_passed": all_passed,
         "error_count": len(errors),
         "warning_count": len(warnings),

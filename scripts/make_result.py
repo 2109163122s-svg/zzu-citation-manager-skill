@@ -34,7 +34,11 @@ def extract_contract_fields(case: dict) -> dict[str, str]:
 def coerce_by_type(val, t: str):
     tl = (t or "any").lower()
     if tl in ("array", "list"):
-        return val if isinstance(val, list) else ([] if val is None else [val])
+        if isinstance(val, list):
+            return val
+        if val is None or val == "":
+            return []
+        return [val]
     if tl in ("object", "dict"):
         return val if isinstance(val, dict) else ({"value": val} if val is not None else {})
     if tl in ("string", "str"):
@@ -96,6 +100,42 @@ def cmd_init(case_path: str, out_path: str):
     return 0
 
 
+def render_cited_markdown(edits: list[dict], ms: dict) -> str:
+    if not edits:
+        return ""
+    sent_meta = {s["sent_id"]: s for s in ms.get("sentences", []) if s.get("sent_id")}
+    blocks = []
+    cur_sec = None
+    cur_para_key = None
+    cur_sents = []
+
+    def flush_para():
+        if cur_sents:
+            blocks.append(" ".join(cur_sents))
+            cur_sents.clear()
+
+    for e in edits:
+        sid = e.get("sent_id")
+        meta = sent_meta.get(sid) or {}
+        sec = e.get("section") or meta.get("section") or "Body"
+        pidx = meta.get("para_idx")
+        para_key = (sec, pidx) if pidx is not None else (sec, sid)
+        if sec != cur_sec:
+            flush_para()
+            if sec and sec != "Body":
+                blocks.append(f"## {sec}")
+            cur_sec = sec
+            cur_para_key = para_key
+        elif para_key != cur_para_key:
+            flush_para()
+            cur_para_key = para_key
+        txt = (e.get("updated") or "").strip()
+        if txt:
+            cur_sents.append(txt)
+    flush_para()
+    return "\n\n".join(blocks)
+
+
 def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draft_path: str | None, qa_path: str | None, answers_arg: str | None, out_path: str):
     case = json.load(open(case_path, encoding="utf-8"))
     out_dir = os.path.dirname(os.path.abspath(out_path))
@@ -140,9 +180,12 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         {"name": "qa_report_attached", "status": "pass" if qa is not None else ("skipped" if blocked_status else "fail")},
     ]
 
-    cited_text = " ".join((e.get("updated") or "").strip() for e in edits) if edits else (answers.get("cited_manuscript") or "")
+    cited_md_body = render_cited_markdown(edits, ms) if edits else (answers.get("cited_manuscript") or "")
+    cited_text = cited_md_body.replace("\n\n", " ") if cited_md_body else ""
     formatted_bib = "\n".join(r.get("formatted") or "" for r in refs)
     not_rep = [{"seq_num": r.get("seq_num"), "missing_fields": r.get("missing_fields")} for r in refs if r.get("missing_fields")]
+    unresolved = draft.get("unresolved_citations") or []
+    unused_entries = draft.get("unused_entries") or []
 
     res = {
         "case_id": case.get("case_id", "unknown_case"),
@@ -151,12 +194,16 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         "overall": overall,
         "status_reason": answers.get("status_reason") or ("All citation consistency & deduplication gates passed." if status == "success" else "Pending QA or blocked input."),
         "style": draft.get("style", "gbt7714"),
+        "verification_scope": (qa or {}).get("verification_scope", "offline_syntax_only"),
+        "doi_online_verified": bool((qa or {}).get("doi_online_verified", False)),
         "cited_manuscript": cited_text,
         "manuscript_edits": edits,
         "references": refs,
         "formatted_bibliography": formatted_bib,
         "dedup_log": draft.get("dedup_log") or [],
         "non_merge_decisions": draft.get("non_merge_decisions") or [],
+        "unresolved": unresolved,
+        "unused_entries": unused_entries,
         "not_reported": not_rep,
         "uncertainty": list(answers.get("uncertainty") or []) + [w.get("detail") for w in warns],
         "qa_summary": qa.get("metrics") if qa else None,
@@ -171,6 +218,8 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         "bibliography": formatted_bib,
         "dedup_log": res["dedup_log"],
         "change_log": edits,
+        "unresolved": unresolved,
+        "unused_entries": unused_entries,
         "notes": answers.get("notes") or res["status_reason"],
     }
     for k, t in contract.items():
@@ -184,7 +233,7 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
             res[k] = coerce_by_type("", t)
 
     json.dump(res, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    open(os.path.join(out_dir, "manuscript_cited.md"), "w", encoding="utf-8").write(f"# Cited Manuscript ({res['case_id']})\n\n{cited_text}\n\n## References\n\n{formatted_bib}\n")
+    open(os.path.join(out_dir, "manuscript_cited.md"), "w", encoding="utf-8").write(f"# Cited Manuscript ({res['case_id']})\n\n{cited_md_body}\n\n## References\n\n{formatted_bib}\n")
     open(os.path.join(out_dir, "references_formatted.md"), "w", encoding="utf-8").write(f"# Formatted Bibliography ({res['style']})\n\n{formatted_bib}\n")
     open(os.path.join(out_dir, "references.bib"), "w", encoding="utf-8").write(render_bibtex(refs))
 

@@ -160,7 +160,7 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
 
     if blocked_status:
         status, case_status, overall = blocked_status, "blocked", "blocked"
-    elif qa_passed and edits:
+    elif qa_passed and edits and refs:
         status, case_status, overall = "success", "complete", "pass"
     else:
         status, case_status, overall = "partial", "incomplete", "partial"
@@ -181,7 +181,7 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
     ]
 
     cited_md_body = render_cited_markdown(edits, ms) if edits else (answers.get("cited_manuscript") or "")
-    cited_text = cited_md_body.replace("\n\n", " ") if cited_md_body else ""
+    cited_text = " ".join((e.get("updated") or "").strip() for e in edits if (e.get("updated") or "").strip()) if edits else (answers.get("cited_manuscript") or "")
     formatted_bib = "\n".join(r.get("formatted") or "" for r in refs)
     not_rep = [{"seq_num": r.get("seq_num"), "missing_fields": r.get("missing_fields")} for r in refs if r.get("missing_fields")]
     unresolved = draft.get("unresolved_citations") or []
@@ -202,6 +202,7 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         "formatted_bibliography": formatted_bib,
         "dedup_log": draft.get("dedup_log") or [],
         "non_merge_decisions": draft.get("non_merge_decisions") or [],
+        "non_merge_truncated": bool(draft.get("non_merge_truncated", False)),
         "unresolved": unresolved,
         "unused_entries": unused_entries,
         "not_reported": not_rep,

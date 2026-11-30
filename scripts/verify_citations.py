@@ -124,9 +124,13 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             grounded_cnt += 1
 
         fmt = r.get("formatted") or ""
-        if style == "gbt7714" and fmt and not GBT_TAG_RE.search(fmt):
-            msg = {"code": "format_style_violation", "seq_num": seq, "detail": f"Ref [{seq}] missing GB/T 7714 type tag [J]/[C]/[M]/[EB/OL]"}
-            (errors if pedantic else warnings).append(msg)
+        if style == "gbt7714" and fmt:
+            bad_tag = not GBT_TAG_RE.search(fmt)
+            bad_conf = "[C]" in fmt and "[C]//" not in fmt
+            bad_doi = ("DOI:" in fmt and "DOI: " not in fmt)
+            if bad_tag or bad_conf or bad_doi:
+                msg = {"code": "format_style_violation", "seq_num": seq, "detail": f"Ref [{seq}] violates GB/T 7714-2015 formatting ([J]/[C]// tag or DOI: spacing)"}
+                (errors if pedantic else warnings).append(msg)
 
         if r.get("missing_fields"):
             warnings.append({"code": "missing_metadata_fields", "seq_num": seq, "fields": r["missing_fields"],
@@ -157,6 +161,10 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
                 errors.append({"code": "overmerge_conflict", "kept_id": kid, "merged_raw_id": mid,
                                "detail": f"Merged entries have conflicting DOIs: {kd} vs {md}"})
 
+    # Warn when manuscript has sentences but zero citations/references
+    if orig_sents and not cited_nums and not refs:
+        warnings.append({"code": "no_citations_detected", "detail": "No citations or references detected in manuscript"})
+
     all_passed = len(errors) == 0
     return {
         "schema": "weekly-skill.citation_qa/1",
@@ -171,8 +179,8 @@ def verify(ms: dict, lib: dict, draft: dict, strict: bool = False, pedantic: boo
             "sentences_modified": modified_cnt,
             "cited_count": len(cited_nums),
             "references_count": len(refs),
-            "grounded_refs_rate": round(grounded_cnt / len(refs), 4) if refs else 1.0,
-            "bidirectional_sync": not any(e["code"] in ("dangling_citation", "numbering_gap_or_order") for e in errors),
+            "grounded_refs_rate": round(grounded_cnt / len(refs), 4) if refs else None,
+            "bidirectional_sync": not any(e["code"] in ("dangling_citation", "numbering_gap_or_order") for e in errors) if refs else False,
         },
         "errors": errors,
         "warnings": warnings,

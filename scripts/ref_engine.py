@@ -48,17 +48,30 @@ def first_author_surname(entry: dict) -> str:
     if re.search(r"[\u4e00-\u9fff]", a0):
         return a0[:1].lower()
     parts = [p for p in a0.split() if p]
-    if len(parts) >= 2 and parts[0].lower() in CN_SURNAMES and len(parts[1]) <= 4:
-        return parts[0].lower()
-    return parts[-1].strip().lower() if parts else ""
+    if len(parts) >= 2:
+        if parts[0].lower() in CN_SURNAMES and parts[-1].lower() not in CN_SURNAMES and len(parts[1]) <= 4:
+            return parts[0].lower()
+        return parts[-1].strip().lower()
+    return parts[0].strip().lower() if parts else ""
 
 
-def author_tokens(entry: dict) -> set[str]:
-    toks = set()
+def author_surnames(entry: dict) -> set[str]:
+    surs = set()
     for a in entry.get("authors") or []:
-        for t in re.findall(r"[a-z]{2,}|[\u4e00-\u9fff]+", a.lower()):
-            toks.add(t)
-    return toks
+        s = a.strip()
+        if not s:
+            continue
+        if "," in s:
+            surs.add(s.split(",", 1)[0].strip().lower())
+        elif re.search(r"[\u4e00-\u9fff]", s):
+            surs.add(s[:1].lower())
+        else:
+            parts = [p for p in s.split() if p]
+            if len(parts) >= 2 and parts[0].lower() in CN_SURNAMES and parts[-1].lower() not in CN_SURNAMES and len(parts[1]) <= 4:
+                surs.add(parts[0].lower())
+            elif parts:
+                surs.add(parts[-1].strip().lower())
+    return {x for x in surs if x}
 
 
 def cmd_dedup(lib_path: str, out_path: str):
@@ -69,6 +82,7 @@ def cmd_dedup(lib_path: str, out_path: str):
     kept = []
     dedup_log = []
     non_merge = []
+    non_merge_truncated = False
     ref_map = {}  # old raw_id -> canonical_id
     orig_index_map = {}  # 1-based raw index str -> canonical_id
 
@@ -77,7 +91,7 @@ def cmd_dedup(lib_path: str, out_path: str):
         doi = (ent.get("doi") or "").strip().lower()
         t_tok = title_tokens(ent.get("title", ""))
         sur = first_author_surname(ent)
-        a_tok = author_tokens(ent)
+        a_sur = author_surnames(ent)
         matched = None
         basis = ""
 
@@ -90,20 +104,26 @@ def cmd_dedup(lib_path: str, out_path: str):
                     break
                 else:
                     # Different non-empty DOIs -> never merge!
-                    if sur and sur == first_author_surname(k) and len(non_merge) < 100:
-                        non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct DOIs ({k_doi} vs {doi})"})
+                    if sur and sur == first_author_surname(k):
+                        if len(non_merge) < 100:
+                            non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct DOIs ({k_doi} vs {doi})"})
+                        else:
+                            non_merge_truncated = True
                     continue
             sim = jaccard(t_tok, title_tokens(k.get("title", "")))
             k_sur = first_author_surname(k)
-            k_a_tok = author_tokens(k)
-            authors_overlap = (not a_tok or not k_a_tok) or bool(a_tok & k_a_tok)
+            k_a_sur = author_surnames(k)
+            surnames_overlap = (not a_sur or not k_a_sur) or bool(a_sur & k_a_sur)
             same_sur = (not cfg["require_same_first_author_surname"]) or (not sur and not k_sur) or (sur == k_sur)
-            if sim >= cfg["title_jaccard_min"] and same_sur and authors_overlap:
+            if sim >= cfg["title_jaccard_min"] and same_sur and surnames_overlap:
                 matched = k
                 basis = f"Normalized title match (Jaccard={sim:.2f}, surname='{sur}')"
                 break
-            elif sur and sur == k_sur and 0.20 <= sim < cfg["title_jaccard_min"] and len(non_merge) < 100:
-                non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct works (title Jaccard={sim:.2f})"})
+            elif sur and sur == k_sur and 0.20 <= sim < cfg["title_jaccard_min"]:
+                if len(non_merge) < 100:
+                    non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct works (title Jaccard={sim:.2f})"})
+                else:
+                    non_merge_truncated = True
 
         if matched:
             cid = matched["canonical_id"]
@@ -132,7 +152,7 @@ def cmd_dedup(lib_path: str, out_path: str):
             ref_map[rid] = cid
             orig_index_map[str(raw_idx)] = cid
 
-    out = {"schema": "weekly-skill.citation_deduped/1", "entries": kept, "ref_map": ref_map, "orig_index_map": orig_index_map, "dedup_log": dedup_log, "non_merge_decisions": non_merge}
+    out = {"schema": "weekly-skill.citation_deduped/1", "entries": kept, "ref_map": ref_map, "orig_index_map": orig_index_map, "dedup_log": dedup_log, "non_merge_decisions": non_merge, "non_merge_truncated": non_merge_truncated}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     json.dump(out, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print(json.dumps({"out": os.path.abspath(out_path), "raw_count": len(entries), "kept_count": len(kept), "merged_count": len(dedup_log), "non_merge_count": len(non_merge)}, ensure_ascii=False, indent=2))
@@ -160,7 +180,7 @@ def format_gbt_authors(authors: list[str]) -> str:
         else:
             parts = [p for p in s.split() if p]
             if len(parts) >= 2:
-                if parts[0].lower() in CN_SURNAMES and len(parts[1]) <= 4:
+                if parts[0].lower() in CN_SURNAMES and parts[-1].lower() not in CN_SURNAMES and len(parts[1]) <= 4:
                     sur = parts[0].upper()
                     inits = "".join(w[0].upper() for w in parts[1:] if w)
                 else:
@@ -321,6 +341,7 @@ def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
         "references": ordered_refs,
         "dedup_log": lib.get("dedup_log") or [],
         "non_merge_decisions": lib.get("non_merge_decisions") or [],
+        "non_merge_truncated": bool(lib.get("non_merge_truncated", False)),
         "unresolved_citations": unresolved_citations,
         "unused_entries": unused_entries,
     }

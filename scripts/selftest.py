@@ -193,11 +193,12 @@ def main():
         assert any(e["code"] == "unresolved_cite_key" for e in gh_qa["errors"])
 
         # 30. P1-5, P1-6, P1-7, P2-8, P2-9, P2-10, P2-11, P2-12:
-        # Check manuscript_cited.md keeps ## headings, unused_entries=[], empty array coerce -> [], inspect missing rc=2, binary PK\x03\x04 -> rc=4, GB/T [C]// + DOI:
+        # Check manuscript_cited.md keeps ## headings, cited_manuscript has NO ## headings, unused_entries=[], empty array coerce -> [], inspect missing rc=2, binary PK\x03\x04 -> rc=4, GB/T [C]// + DOI:
         run([sys.executable, os.path.join(SCRIPTS, "make_result.py"), "finalize", "--case", case_p, "--manuscript", os.path.join(nb_dir, "manuscript.json"), "--library", dedup_p, "--draft", dr7_p, "--qa", qa_p, "--out", os.path.join(td, "nb_out", "result.json")])
         nb_cited = open(os.path.join(td, "nb_out", "manuscript_cited.md"), encoding="utf-8").read()
         assert "## Introduction" in nb_cited or "## Methods" in nb_cited or "## References" in nb_cited
         fin_nb = json.load(open(os.path.join(td, "nb_out", "result.json"), encoding="utf-8"))
+        assert not fin_nb["cited_manuscript"].startswith("## "), fin_nb["cited_manuscript"][:40]
         assert fin_nb["verification_scope"] == "offline_syntax_only" and fin_nb["doi_online_verified"] is False
         assert fin_nb["unused_entries"] and fin_nb["unresolved"] == []
         run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "inspect", "--input-dir", os.path.join(td, "missing_dir")], expect_rc=2)
@@ -208,7 +209,42 @@ def main():
         fmt_gbt = json.loads(run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "format", "--library", dedup_p, "--style", "gbt7714"]))
         assert any("[C]//" in x and "DOI: " in x and "VASWANI A" in x for x in fmt_gbt), fmt_gbt
 
-    print("ALL 30 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
+        # 31. Yu Wang vs Yu Chen (given-name-first CN authors) without DOI must NOT merge
+        yw_lib = os.path.join(td, "yw_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "yw", "authors": ["Yu Wang"], "title": "Circular RNA regulation of intestinal inflammation", "year": "2020", "venue": "J Immunol", "doi": ""},
+            {"raw_id": "yc", "authors": ["Yu Chen"], "title": "Circular RNA regulation of intestinal tumorigenesis", "year": "2021", "venue": "J Immunol", "doi": ""},
+        ]}, open(yw_lib, "w", encoding="utf-8"))
+        yw_ded = os.path.join(td, "yw_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", yw_lib, "--out", yw_ded])
+        assert len(json.load(open(yw_ded, encoding="utf-8"))["entries"]) == 2
+
+        # 32. Zero-citation manuscript -> grounded_refs_rate is None, no_citations_detected warning, finalize status=partial
+        zc_md = os.path.join(td, "zc.md")
+        open(zc_md, "w", encoding="utf-8").write("Plain sentence one. Plain sentence two.")
+        zc_dir = os.path.join(td, "zc_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", zc_md, "--refs", bib_p, "--out", zc_dir])
+        zc_dr = os.path.join(td, "zc_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(zc_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", zc_dr])
+        zc_qa_p = os.path.join(td, "zc_qa.json")
+        zc_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(zc_dir, "manuscript.json"), dedup_p, zc_dr, "--out", zc_qa_p, "--strict"]))
+        assert zc_qa["metrics"]["grounded_refs_rate"] is None and any(w["code"] == "no_citations_detected" for w in zc_qa["warnings"])
+        zc_res = os.path.join(td, "zc_out", "result.json")
+        run([sys.executable, os.path.join(SCRIPTS, "make_result.py"), "finalize", "--case", case_p, "--manuscript", os.path.join(zc_dir, "manuscript.json"), "--library", dedup_p, "--draft", zc_dr, "--qa", zc_qa_p, "--out", zc_res])
+        assert json.load(open(zc_res, encoding="utf-8"))["status"] == "partial"
+
+        # 33. non_merge_decisions cap=100 sets non_merge_truncated=True
+        cap_lib = os.path.join(td, "cap_lib.json")
+        json.dump({"entries": [
+            {"raw_id": f"r{i}", "authors": ["Benyu Liu"], "title": f"Study {i} on neural network representation learning", "year": "2020", "venue": "J", "doi": f"10.1000/test.{i}"}
+            for i in range(18)
+        ]}, open(cap_lib, "w", encoding="utf-8"))
+        cap_ded = os.path.join(td, "cap_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", cap_lib, "--out", cap_ded])
+        cap_d = json.load(open(cap_ded, encoding="utf-8"))
+        assert len(cap_d["non_merge_decisions"]) == 100 and cap_d["non_merge_truncated"] is True
+
+    print("ALL 33 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
     return 0
 
 

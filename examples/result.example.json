@@ -1,0 +1,268 @@
+{
+  "case_id": "ab-citation-manager-01",
+  "status": "success",
+  "case_status": "complete",
+  "overall": "pass",
+  "status_reason": "All citation consistency & deduplication gates passed.",
+  "style": "gbt7714",
+  "cited_manuscript": "Recurrent architectures such as LSTM were widely used for sequence modeling [1]. Recently, the Transformer architecture replaced recurrence with self-attention [2] and enabled bidirectional pre-training in BERT [3]. In immunology, circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution [4], whereas nuclear lncKdm2b sustains ILC3 maintenance [5]. These distinct regulatory mechanisms highlight cell-state specificity. All experiments were performed independently in triplicate. No additional external datasets were introduced in this section.",
+  "manuscript_edits": [
+    {
+      "sent_id": "S001",
+      "section": "Introduction",
+      "original": "Recurrent architectures such as LSTM were widely used for sequence modeling [7].",
+      "updated": "Recurrent architectures such as LSTM were widely used for sequence modeling [1].",
+      "edit_type": "renumber_sync",
+      "reason": "Mapped pre-dedup index [7] (hochreiter1997, Long Short-Term Memory) to sequential [1]"
+    },
+    {
+      "sent_id": "S002",
+      "section": "Introduction",
+      "original": "Recently, the Transformer architecture replaced recurrence with self-attention \\cite{vaswani_arxiv,vaswani2017_neurips} and enabled bidirectional pre-training in BERT [4].",
+      "updated": "Recently, the Transformer architecture replaced recurrence with self-attention [2] and enabled bidirectional pre-training in BERT [3].",
+      "edit_type": "renumber_sync",
+      "reason": "Resolved LaTeX citation(s) ['vaswani_arxiv', 'vaswani2017_neurips'] to sequential [2]; Renumbered [4] -> [3]"
+    },
+    {
+      "sent_id": "S003",
+      "section": "Introduction",
+      "original": "In immunology, circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution [2], whereas nuclear lncKdm2b sustains ILC3 maintenance [3].",
+      "updated": "In immunology, circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution [4], whereas nuclear lncKdm2b sustains ILC3 maintenance [5].",
+      "edit_type": "renumber_sync",
+      "reason": "Renumbered [2] -> [4]; Renumbered [3] -> [5]"
+    },
+    {
+      "sent_id": "S004",
+      "section": "Introduction",
+      "original": "These distinct regulatory mechanisms highlight cell-state specificity.",
+      "updated": "These distinct regulatory mechanisms highlight cell-state specificity.",
+      "edit_type": "unchanged",
+      "reason": ""
+    },
+    {
+      "sent_id": "S005",
+      "section": "Methods",
+      "original": "All experiments were performed independently in triplicate.",
+      "updated": "All experiments were performed independently in triplicate.",
+      "edit_type": "unchanged",
+      "reason": ""
+    },
+    {
+      "sent_id": "S006",
+      "section": "Methods",
+      "original": "No additional external datasets were introduced in this section.",
+      "updated": "No additional external datasets were introduced in this section.",
+      "edit_type": "unchanged",
+      "reason": ""
+    }
+  ],
+  "references": [
+    {
+      "raw_id": "hochreiter1997",
+      "source_file": "extra.ris",
+      "entry_type": "article",
+      "authors": [
+        "Sepp Hochreiter",
+        "Jurgen Schmidhuber"
+      ],
+      "title": "Long Short-Term Memory",
+      "year": "1997",
+      "venue": "Neural Computation",
+      "volume": "9",
+      "issue": "8",
+      "pages": "1735-1780",
+      "doi": "10.1162/neco.1997.9.8.1735",
+      "url": "",
+      "missing_fields": [],
+      "canonical_id": "REF006",
+      "merged_raw_ids": [
+        "hochreiter1997"
+      ],
+      "seq_num": 1,
+      "formatted": "[1] Sepp Hochreiter, Jurgen Schmidhuber. Long Short-Term Memory[J]. Neural Computation, 1997, 9(8): 1735-1780 DOI:10.1162/neco.1997.9.8.1735."
+    },
+    {
+      "raw_id": "vaswani_arxiv",
+      "source_file": "refs.bib",
+      "entry_type": "inproceedings",
+      "authors": [
+        "Ashish Vaswani",
+        "Noam Shazeer",
+        "Niki Parmar"
+      ],
+      "title": "Attention Is All You Need",
+      "year": "2017",
+      "venue": "Advances in Neural Information Processing Systems (NeurIPS)",
+      "volume": "",
+      "issue": "",
+      "pages": "5998-6008",
+      "doi": "10.5555/3295222.3295349",
+      "url": "",
+      "missing_fields": [],
+      "canonical_id": "REF001",
+      "merged_raw_ids": [
+        "vaswani_arxiv",
+        "vaswani2017_neurips"
+      ],
+      "seq_num": 2,
+      "formatted": "[2] Ashish Vaswani, Noam Shazeer, Niki Parmar. Attention Is All You Need[C]. Advances in Neural Information Processing Systems (NeurIPS), 2017: 5998-6008 DOI:10.5555/3295222.3295349."
+    },
+    {
+      "raw_id": "devlin2019",
+      "source_file": "refs.bib",
+      "entry_type": "article",
+      "authors": [
+        "Jacob Devlin",
+        "Ming-Wei Chang",
+        "Kenton Lee"
+      ],
+      "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+      "year": "2019",
+      "venue": "NAACL-HLT",
+      "volume": "",
+      "issue": "",
+      "pages": "4171-4186",
+      "doi": "",
+      "url": "",
+      "missing_fields": [
+        "doi"
+      ],
+      "canonical_id": "REF004",
+      "merged_raw_ids": [
+        "devlin2019"
+      ],
+      "seq_num": 3,
+      "formatted": "[3] Jacob Devlin, Ming-Wei Chang, Kenton Lee. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding[J]. NAACL-HLT, 2019: 4171-4186."
+    },
+    {
+      "raw_id": "liu2020_circ",
+      "source_file": "refs.bib",
+      "entry_type": "article",
+      "authors": [
+        "Benyu Liu",
+        "Buqing Ye",
+        "Zusen Fan"
+      ],
+      "title": "An inducible circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution",
+      "year": "2020",
+      "venue": "Nature Communications",
+      "volume": "11",
+      "issue": "",
+      "pages": "4076",
+      "doi": "10.1038/s41467-020-17944-5",
+      "url": "",
+      "missing_fields": [],
+      "canonical_id": "REF002",
+      "merged_raw_ids": [
+        "liu2020_circ"
+      ],
+      "seq_num": 4,
+      "formatted": "[4] Benyu Liu, Buqing Ye, Zusen Fan. An inducible circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution[J]. Nature Communications, 2020, 11: 4076 DOI:10.1038/s41467-020-17944-5."
+    },
+    {
+      "raw_id": "liu2020_lnc",
+      "source_file": "refs.bib",
+      "entry_type": "article",
+      "authors": [
+        "Benyu Liu",
+        "Buqing Ye",
+        "Zusen Fan"
+      ],
+      "title": "lncKdm2b sustains ILC3 maintenance via chromatin remodeling",
+      "year": "2017",
+      "venue": "Nature Immunology",
+      "volume": "18",
+      "issue": "",
+      "pages": "1021-1030",
+      "doi": "10.1038/ni.3792",
+      "url": "",
+      "missing_fields": [],
+      "canonical_id": "REF003",
+      "merged_raw_ids": [
+        "liu2020_lnc"
+      ],
+      "seq_num": 5,
+      "formatted": "[5] Benyu Liu, Buqing Ye, Zusen Fan. lncKdm2b sustains ILC3 maintenance via chromatin remodeling[J]. Nature Immunology, 2017, 18: 1021-1030 DOI:10.1038/ni.3792."
+    }
+  ],
+  "formatted_bibliography": "[1] Sepp Hochreiter, Jurgen Schmidhuber. Long Short-Term Memory[J]. Neural Computation, 1997, 9(8): 1735-1780 DOI:10.1162/neco.1997.9.8.1735.\n[2] Ashish Vaswani, Noam Shazeer, Niki Parmar. Attention Is All You Need[C]. Advances in Neural Information Processing Systems (NeurIPS), 2017: 5998-6008 DOI:10.5555/3295222.3295349.\n[3] Jacob Devlin, Ming-Wei Chang, Kenton Lee. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding[J]. NAACL-HLT, 2019: 4171-4186.\n[4] Benyu Liu, Buqing Ye, Zusen Fan. An inducible circular RNA circKcnt2 inhibits ILC3 activation to facilitate colitis resolution[J]. Nature Communications, 2020, 11: 4076 DOI:10.1038/s41467-020-17944-5.\n[5] Benyu Liu, Buqing Ye, Zusen Fan. lncKdm2b sustains ILC3 maintenance via chromatin remodeling[J]. Nature Immunology, 2017, 18: 1021-1030 DOI:10.1038/ni.3792.",
+  "dedup_log": [
+    {
+      "kept_id": "REF001",
+      "merged_raw_id": "vaswani2017_neurips",
+      "basis": "Exact DOI match (10.5555/3295222.3295349)"
+    }
+  ],
+  "non_merge_decisions": [
+    {
+      "kept_id": "REF002",
+      "separate_id": "liu2020_lnc",
+      "reason": "Same first-author surname 'liu' but distinct DOIs (10.1038/s41467-020-17944-5 vs 10.1038/ni.3792)"
+    }
+  ],
+  "not_reported": [
+    {
+      "seq_num": 3,
+      "missing_fields": [
+        "doi"
+      ]
+    }
+  ],
+  "uncertainty": [
+    "Ref [3] missing metadata fields ['doi']"
+  ],
+  "qa_summary": {
+    "sentences_total": 6,
+    "sentences_modified": 3,
+    "cited_count": 5,
+    "references_count": 5,
+    "grounded_refs_rate": 1.0,
+    "bidirectional_sync": true
+  },
+  "verification": {
+    "checks": [
+      {
+        "name": "manuscript_and_library_parsed",
+        "status": "pass"
+      },
+      {
+        "name": "original_text_unmodified",
+        "status": "pass"
+      },
+      {
+        "name": "sequential_numbering_order",
+        "status": "pass"
+      },
+      {
+        "name": "bidirectional_citation_sync",
+        "status": "pass"
+      },
+      {
+        "name": "references_grounded_in_library",
+        "status": "pass"
+      },
+      {
+        "name": "dedup_without_overmerge",
+        "status": "pass"
+      },
+      {
+        "name": "target_style_formatted",
+        "status": "pass"
+      },
+      {
+        "name": "change_log_reasons_complete",
+        "status": "pass"
+      },
+      {
+        "name": "zero_placeholders",
+        "status": "pass"
+      },
+      {
+        "name": "qa_report_attached",
+        "status": "pass"
+      }
+    ]
+  },
+  "notes": "All citation consistency & deduplication gates passed.",
+  "_example_notice": "Illustrative output on synthetic mixed BibTeX/RIS manuscript, not an official challenge case."
+}

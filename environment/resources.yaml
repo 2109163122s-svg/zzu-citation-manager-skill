@@ -1,0 +1,27 @@
+skill:
+  name: weekly-skill
+  version: 1.0.0
+  domain: citation-and-reference-management
+  entrypoint: ../SKILL.md
+runtime:
+  python: ">=3.10"
+  required_packages: []
+  optional_packages:
+    - pymupdf
+    - pypdf
+  optional_system_tools:
+    - pdftotext
+bundled_resources:
+  citation_styles: ../references/citation_styles.json
+  field_dictionary: ../references/field_dictionary.md
+  method: ../references/method.md
+  failure_modes: ../references/failure_modes.md
+  benchmark_results: ../references/benchmark_results.md
+  real_ab: ../references/real_ab.md
+  scripts:
+    - ../scripts/ingest_refs.py
+    - ../scripts/ref_engine.py
+    - ../scripts/verify_citations.py
+    - ../scripts/make_result.py
+    - ../scripts/benchmark_compare.py
+    - ../scripts/selftest.py

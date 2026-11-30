@@ -1,0 +1,22 @@
+{
+  "schema": "weekly-skill.citation_styles/1",
+  "supported_styles": ["gbt7714", "apa", "ieee", "bibtex"],
+  "gbt7714_type_tags": {
+    "article": "[J]",
+    "inproceedings": "[C]",
+    "conference": "[C]",
+    "book": "[M]",
+    "thesis": "[D]",
+    "phdthesis": "[D]",
+    "mastersthesis": "[D]",
+    "techreport": "[R]",
+    "misc": "[EB/OL]",
+    "preprint": "[EB/OL]"
+  },
+  "dedup_thresholds": {
+    "doi_exact_match": true,
+    "title_jaccard_min": 0.78,
+    "require_same_first_author_surname": true,
+    "block_different_nonempty_doi": true
+  }
+}

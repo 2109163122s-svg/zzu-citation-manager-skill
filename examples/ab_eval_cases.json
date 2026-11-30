@@ -1,0 +1,36 @@
+{
+  "_notice": "Synthetic deterministic adversarial unit-test fixture for `benchmark_compare.py --ab-eval` (not an official challenge case).",
+  "manuscript": {
+    "sentences": [
+      {"sent_id": "S001", "section": "Introduction", "original": "Transformers improve sequence modeling \\cite{vaswani2017}."},
+      {"sent_id": "S002", "section": "Methods", "original": "circKcnt2 inhibits ILC3 activation \\cite{liu2020}."}
+    ]
+  },
+  "library": {
+    "entries": [
+      {"canonical_id": "REF001", "raw_id": "vaswani2017", "entry_type": "inproceedings", "authors": ["Ashish Vaswani"], "title": "Attention Is All You Need", "year": "2017", "venue": "NeurIPS", "doi": "10.5555/3295222.3295349"},
+      {"canonical_id": "REF002", "raw_id": "liu2020", "entry_type": "article", "authors": ["Benyu Liu"], "title": "circKcnt2 inhibits ILC3 activation", "year": "2020", "venue": "Nat Commun", "doi": "10.1038/s41467-020-17944-5"}
+    ]
+  },
+  "base_agent_output": {
+    "style": "gbt7714",
+    "manuscript_edits": [
+      {"sent_id": "S001", "original": "Tampered original", "updated": "Transformers improve sequence modeling [2].", "reason": "Cited"},
+      {"sent_id": "S002", "original": "circKcnt2 inhibits ILC3 activation \\cite{liu2020}.", "updated": "circKcnt2 inhibits ILC3 activation [99].", "reason": ""}
+    ],
+    "references": [
+      {"seq_num": 2, "raw_id": "fake99", "title": "Invented Paper", "doi": "bad-doi-format", "formatted": "Invented Paper."}
+    ]
+  },
+  "skill_output": {
+    "style": "gbt7714",
+    "manuscript_edits": [
+      {"sent_id": "S001", "original": "Transformers improve sequence modeling \\cite{vaswani2017}.", "updated": "Transformers improve sequence modeling [1].", "reason": "Resolved vaswani2017 -> [1]"},
+      {"sent_id": "S002", "original": "circKcnt2 inhibits ILC3 activation \\cite{liu2020}.", "updated": "circKcnt2 inhibits ILC3 activation [2].", "reason": "Resolved liu2020 -> [2]"}
+    ],
+    "references": [
+      {"seq_num": 1, "canonical_id": "REF001", "title": "Attention Is All You Need", "doi": "10.5555/3295222.3295349", "formatted": "[1] Ashish Vaswani. Attention Is All You Need[C]. NeurIPS, 2017."},
+      {"seq_num": 2, "canonical_id": "REF002", "title": "circKcnt2 inhibits ILC3 activation", "doi": "10.1038/s41467-020-17944-5", "formatted": "[2] Benyu Liu. circKcnt2 inhibits ILC3 activation[J]. Nat Commun, 2020."}
+    ]
+  }
+}

@@ -29,8 +29,8 @@
       {"sent_id": "S002", "original": "circKcnt2 inhibits ILC3 activation \\cite{liu2020}.", "updated": "circKcnt2 inhibits ILC3 activation [2].", "reason": "Resolved liu2020 -> [2]"}
     ],
     "references": [
-      {"seq_num": 1, "canonical_id": "REF001", "title": "Attention Is All You Need", "doi": "10.5555/3295222.3295349", "formatted": "[1] Ashish Vaswani. Attention Is All You Need[C]. NeurIPS, 2017."},
-      {"seq_num": 2, "canonical_id": "REF002", "title": "circKcnt2 inhibits ILC3 activation", "doi": "10.1038/s41467-020-17944-5", "formatted": "[2] Benyu Liu. circKcnt2 inhibits ILC3 activation[J]. Nat Commun, 2020."}
+      {"seq_num": 1, "canonical_id": "REF001", "title": "Attention Is All You Need", "doi": "10.5555/3295222.3295349", "formatted": "[1] VASWANI A. Attention Is All You Need[C]//NeurIPS, 2017 DOI: 10.5555/3295222.3295349."},
+      {"seq_num": 2, "canonical_id": "REF002", "title": "circKcnt2 inhibits ILC3 activation", "doi": "10.1038/s41467-020-17944-5", "formatted": "[2] LIU B. circKcnt2 inhibits ILC3 activation[J]. Nat Commun, 2020 DOI: 10.1038/s41467-020-17944-5."}
     ]
   }
 }

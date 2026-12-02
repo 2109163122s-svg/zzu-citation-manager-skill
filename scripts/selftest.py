@@ -140,7 +140,7 @@ def main():
 
         # 25. orig_index_map preserves raw [7] -> deduplicated canonical ref in single pass (no rc=1 rework)
         ms7_p = os.path.join(td, "ms7.md")
-        open(ms7_p, "w", encoding="utf-8").write("Last entry cited first [4]. First entry cited second \\cite{vaswani_preprint}.")
+        open(ms7_p, "w", encoding="utf-8").write("Attention mechanism cited first [4]. Attention paper cited second \\cite{vaswani_preprint}.")
         p7_dir = os.path.join(td, "p7")
         run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", ms7_p, "--refs", bib_p, ris_p, "--out", p7_dir])
         d7_p = os.path.join(td, "d7.json")

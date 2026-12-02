@@ -282,8 +282,8 @@ def main():
         run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", tm_md, "--refs", bib_p, "--out", tm_dir])
         tm_dr = os.path.join(td, "tm_dr.json")
         run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(tm_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", tm_dr])
-        tm_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(tm_dir, "manuscript.json"), dedup_p, tm_dr, "--strict"]))
-        assert any(w["code"] == "topic_alignment_warning" for w in tm_qa["warnings"]), tm_qa
+        tm_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(tm_dir, "manuscript.json"), dedup_p, tm_dr, "--strict"], expect_rc=1))
+        assert any(e["code"] == "topic_alignment_warning" for e in tm_qa["errors"]), tm_qa
 
         # 39. suggest subcommand recommends circKcnt2/ILC3 paper for uncited claim and skips Figure caption
         sug_md = os.path.join(td, "sug.md")

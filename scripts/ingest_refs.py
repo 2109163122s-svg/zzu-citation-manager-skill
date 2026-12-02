@@ -5,6 +5,9 @@ Exit codes: 0 ok; 2 file not found; 3 no backend; 4 no extractable text; 5 encry
 """
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True
+
 import argparse
 import hashlib
 import json
@@ -23,7 +26,11 @@ REF_EXTS = {".bib", ".ris"}
 BRACKET_CITE_RE = re.compile(r"\[\s*(\d+(?:\s*[,–\-−]\s*\d+)*)\s*\]")
 LATEX_CITE_RE = re.compile(r"\\cite[a-zA-Z]*\{([^}]+)\}")
 AUTHOR_YEAR_RE = re.compile(r"\(([A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?(?:,\s*\d{4}[a-z]?)(?:\s*;\s*[A-Z][A-Za-z\-]+(?:\s+et\s+al\.)?,\s*\d{4}[a-z]?)*)\)")
-CLAIM_HINT_RE = re.compile(r"\b(?:shown|demonstrated|reported|proposed|outperforms?|achieves?|reduces?|increases?|inhibits?|previous|prior|et al\.|studies)\b", re.I)
+CLAIM_HINT_RE = re.compile(
+    r"(?:\b(?:shown|demonstrated|reported|proposed|outperforms?|achieves?|reduces?|increases?|inhibits?|previous|prior|et al\.|studies)\b"
+    r"|研究表明|研究显示|已有研究|早期研究|报道|指出|发现|提出|证明|证实|揭示|相比|优于|抑制|促进|调控)",
+    re.I,
+)
 
 
 def sha256_16(path: str) -> str:
@@ -45,7 +52,8 @@ def split_sentences_safe(text: str) -> list[str]:
         text,
     )
     t = re.sub(r"(\d)\.(\d)", r"\1<DOT>\2", t)
-    parts = re.split(r"(?<=[\.\?\!。？！])\s+", t)
+    # Split on Chinese sentence enders (with or without trailing space) OR English sentence enders followed by whitespace
+    parts = re.split(r"(?<=[。？！])\s*|(?<=[\.\?\!])\s+", t)
     return [p.replace("<DOT>", ".").strip() for p in parts if p.strip()]
 
 
@@ -205,6 +213,28 @@ def parse_refs_file(path: str) -> list[dict]:
     return []
 
 
+def extract_numbered_refs_from_tail(raw_tail: str) -> dict[str, str]:
+    """Parse numbered reference lines like '[1] ...' or '1. ...' from manuscript tail."""
+    out: dict[str, str] = {}
+    cur_n = None
+    buf: list[str] = []
+    for ln in raw_tail.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        m = re.match(r"^(?:\[(\d{1,3})\]|(\d{1,3})\.)\s+(.+)$", s)
+        if m:
+            if cur_n is not None and buf:
+                out[cur_n] = norm_space(" ".join(buf))
+            cur_n = m.group(1) or m.group(2)
+            buf = [m.group(3)]
+        elif cur_n is not None:
+            buf.append(s)
+    if cur_n is not None and buf:
+        out[cur_n] = norm_space(" ".join(buf))
+    return out
+
+
 def parse_manuscript_text(path: str):
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pdf":
@@ -216,24 +246,29 @@ def parse_manuscript_text(path: str):
                 pass
             doc = fitz.open(path)
             if doc.is_encrypted:
-                return None, 5, {"fatal": "encrypted", "message": "PDF is encrypted"}
+                return None, 5, {"fatal": "encrypted", "message": "PDF is encrypted"}, {}
             paras = []
+            ref_lines = []
             in_refs = False
             for pno, page in enumerate(doc, 1):
                 for b in page.get_text("blocks") or []:
                     if len(b) >= 5 and isinstance(b[4], str) and b[4].strip():
                         txt = norm_space(b[4].replace("-\n", "").replace("\n", " "))
-                        if re.match(r"^(?:References|Bibliography)\b", txt, re.I) and len(txt) <= 40:
+                        if re.match(r"^(?:References|Bibliography|参考文献)\b", txt, re.I) and len(txt) <= 40:
                             in_refs = True
                             continue
-                        if not in_refs and txt:
+                        if in_refs:
+                            ref_lines.append(b[4])
+                        elif txt:
                             paras.append({"section": f"Page {pno}", "text": txt})
             doc.close()
             if not paras:
-                return None, 4, {"fatal": "no_text", "message": "Scanned PDF without text layer"}
-            return paras, 0, {}
+                return None, 4, {"fatal": "no_text", "message": "Scanned PDF without text layer"}, {}
+            return paras, 0, {}, extract_numbered_refs_from_tail("\n".join(ref_lines))
         except ImportError:
-            return None, 3, {"fatal": "no_backend", "message": "PyMuPDF not available"}
+            return None, 3, {"fatal": "no_backend", "message": "PyMuPDF not available"}, {}
+        except Exception as exc:
+            return None, 4, {"fatal": "corrupted_file", "message": f"Failed to parse PDF: {exc}"}, {}
 
     if ext == ".docx":
         try:
@@ -241,6 +276,8 @@ def parse_manuscript_text(path: str):
             doc = docx.Document(path)
             cur_sec = "Body"
             paras = []
+            ref_lines = []
+            in_refs = False
             for p in doc.paragraphs:
                 txt = norm_space(p.text)
                 if not txt:
@@ -248,26 +285,30 @@ def parse_manuscript_text(path: str):
                 sname = (p.style.name or "").lower() if p.style else ""
                 if sname.startswith("heading"):
                     cur_sec = txt
-                    if re.match(r"^(?:References|Bibliography)\b", cur_sec, re.I):
-                        break
+                    if re.match(r"^(?:References|Bibliography|参考文献)\b", cur_sec, re.I):
+                        in_refs = True
                     continue
-                if re.match(r"^(?:References|Bibliography)\b", txt, re.I) and len(txt) <= 40:
-                    break
-                paras.append({"section": cur_sec, "text": txt})
+                if re.match(r"^(?:References|Bibliography|参考文献)\b", txt, re.I) and len(txt) <= 40:
+                    in_refs = True
+                    continue
+                if in_refs:
+                    ref_lines.append(txt)
+                else:
+                    paras.append({"section": cur_sec, "text": txt})
             if not paras:
-                return None, 4, {"fatal": "no_text", "message": "DOCX contains no readable paragraphs"}
-            return paras, 0, {}
+                return None, 4, {"fatal": "no_text", "message": "DOCX contains no readable paragraphs"}, {}
+            return paras, 0, {}, extract_numbered_refs_from_tail("\n".join(ref_lines))
         except ImportError:
-            return None, 4, {"fatal": "unsupported_format", "message": "DOCX format requires python-docx"}
+            return None, 4, {"fatal": "unsupported_format", "message": "DOCX format requires python-docx"}, {}
         except Exception as exc:
-            return None, 4, {"fatal": "unsupported_format", "message": f"Failed to parse DOCX: {exc}"}
+            return None, 4, {"fatal": "unsupported_format", "message": f"Failed to parse DOCX: {exc}"}, {}
 
     if ext in (".doc", ".odt", ".rtf", ".zip", ".xlsx", ".pptx"):
-        return None, 4, {"fatal": "unsupported_format", "message": f"Unsupported binary/archive format: {ext}"}
+        return None, 4, {"fatal": "unsupported_format", "message": f"Unsupported binary/archive format: {ext}"}, {}
 
     raw_bytes = open(path, "rb").read()
     if raw_bytes.startswith(b"PK\x03\x04"):
-        return None, 4, {"fatal": "unsupported_format", "message": f"Binary ZIP/Office stream not supported for {ext or 'unknown'}"}
+        return None, 4, {"fatal": "unsupported_format", "message": f"Binary ZIP/Office stream not supported for {ext or 'unknown'}"}, {}
     raw = raw_bytes.decode("utf-8", errors="replace")
     if ext == ".json":
         jd = json.load(open(path, encoding="utf-8"))
@@ -279,10 +320,10 @@ def parse_manuscript_text(path: str):
                     for c in re.split(r"\n\s*\n", str(s.get("text") or s.get("content") or "")):
                         if norm_space(c):
                             paras.append({"section": sname, "text": norm_space(c)})
-                return paras, 0, {}
+                return paras, 0, {}, {}
             for k in ("manuscript", "text", "abstract", "body", "content"):
                 if jd.get(k):
-                    return [{"section": k.title(), "text": norm_space(c)} for c in re.split(r"\n\s*\n", str(jd[k])) if norm_space(c)], 0, {}
+                    return [{"section": k.title(), "text": norm_space(c)} for c in re.split(r"\n\s*\n", str(jd[k])) if norm_space(c)], 0, {}, {}
 
     if ext == ".tex":
         m_beg = re.search(r"\\begin\{document\}", raw)
@@ -301,9 +342,15 @@ def parse_manuscript_text(path: str):
 
     cur_sec = "Body"
     paras = []
+    orig_refs: dict[str, str] = {}
+    in_refs = False
+    ref_chunks: list[str] = []
     for chunk in re.split(r"\n\s*\n", raw):
         c = chunk.strip()
         if not c:
+            continue
+        if in_refs:
+            ref_chunks.append(c)
             continue
         if ext == ".tex":
             sm = re.match(r"^\\(?:sub)*section\*?\{([^}]+)\}", c)
@@ -317,13 +364,22 @@ def parse_manuscript_text(path: str):
             lines = c.splitlines()
             cur_sec = lines[0].lstrip("#").strip() or cur_sec
             rest = "\n".join(lines[1:]).strip()
+            if re.match(r"^(?:References|Bibliography|参考文献)\b", cur_sec, re.I):
+                in_refs = True
+                if rest:
+                    ref_chunks.append(rest)
+                continue
             if not rest:
                 continue
             c = rest
-        if re.match(r"^(?:References|Bibliography)\b", cur_sec, re.I):
-            break
+        if re.match(r"^(?:References|Bibliography|参考文献)\b", cur_sec, re.I):
+            in_refs = True
+            ref_chunks.append(c)
+            continue
         paras.append({"section": cur_sec, "text": norm_space(c)})
-    return paras, 0, {}
+    if ref_chunks:
+        orig_refs = extract_numbered_refs_from_tail("\n".join(ref_chunks))
+    return paras, 0, {}, orig_refs
 
 
 def cmd_inspect(input_dir: str, out_path: str | None):
@@ -393,7 +449,7 @@ def cmd_parse(manuscript_path: str, ref_paths: list[str], out_dir: str):
         json.dump(err, open(os.path.join(out_dir, "quality.json"), "w", encoding="utf-8"), indent=2)
         print(json.dumps(err))
         return 2
-    paras, code, err = parse_manuscript_text(manuscript_path)
+    paras, code, err, orig_refs = parse_manuscript_text(manuscript_path)
     if paras is None:
         json.dump(err, open(os.path.join(out_dir, "quality.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
         print(json.dumps(err, ensure_ascii=False))
@@ -431,6 +487,7 @@ def cmd_parse(manuscript_path: str, ref_paths: list[str], out_dir: str):
         "source_file": os.path.basename(manuscript_path),
         "source_sha256_16": sha256_16(manuscript_path),
         "sentences_count": len(sentences),
+        "orig_references": orig_refs,
         "sentences": sentences,
     }
     lib_payload = {

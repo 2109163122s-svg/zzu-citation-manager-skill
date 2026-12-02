@@ -43,7 +43,7 @@ def main():
         open(ms_p, "w", encoding="utf-8").write(
             "# Introduction\n\n"
             "circKcnt2 regulates colitis \\cite{liu2020_a}. "
-            "Self-attention was proposed in \\cite{vaswani_preprint,vaswani_conf} and extended in \\cite{liu2020_b}. "
+            "Self-attention was proposed in \\cite{vaswani_preprint,vaswani_conf} and nuclear lncRNA regulation was studied in \\cite{liu2020_b}. "
             "This sentence has no citation and needs no change."
         )
 
@@ -244,7 +244,161 @@ def main():
         cap_d = json.load(open(cap_ded, encoding="utf-8"))
         assert len(cap_d["non_merge_decisions"]) == 100 and cap_d["non_merge_truncated"] is True
 
-    print("ALL 33 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
+        # 34. Author-year (Vaswani et al., 2017; Liu & Fan, 2020) -> GB/T 7714 sequential [1,2]
+        ay_md = os.path.join(td, "ay.md")
+        open(ay_md, "w", encoding="utf-8").write("Self-attention improves translation (Vaswani et al., 2017; Liu & Fan, 2020).")
+        ay_dir = os.path.join(td, "ay_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", ay_md, "--refs", bib_p, ris_p, "--out", ay_dir])
+        ay_dr = os.path.join(td, "ay_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(ay_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", ay_dr])
+        ay_d = json.load(open(ay_dr, encoding="utf-8"))
+        assert "[1,2]" in ay_d["manuscript_edits"][0]["updated"], ay_d["manuscript_edits"]
+        run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(ay_dir, "manuscript.json"), dedup_p, ay_dr, "--strict", "--pedantic"])
+
+        # 35. Bidirectional conversion: \cite{vaswani_preprint} -> APA (Vaswani & Shazeer, 2017) & APA verify passes
+        apa_dr = os.path.join(td, "apa_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", ms_json, "--library", dedup_p, "--style", "apa", "--out", apa_dr])
+        apa_d = json.load(open(apa_dr, encoding="utf-8"))
+        assert "(Vaswani & Shazeer, 2017)" in apa_d["manuscript_edits"][1]["updated"], apa_d["manuscript_edits"]
+        run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), ms_json, dedup_p, apa_dr, "--strict", "--pedantic"])
+
+        # 36. APA mode rejects numeric [1] leftover
+        check_err(lambda d: (d.__setitem__("style", "apa"), d["manuscript_edits"][0].__setitem__("updated", "circKcnt2 regulates colitis [1].")), "style_mismatch_numeric_in_apa")
+
+        # 37. "挂得对": citation placed in Figure caption triggers caption_or_heading_citation under --pedantic
+        cap_cite_md = os.path.join(td, "cap_cite.md")
+        open(cap_cite_md, "w", encoding="utf-8").write("Figure 1: Attention mechanism overview \\cite{vaswani_preprint}.")
+        cc_dir = os.path.join(td, "cc_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", cap_cite_md, "--refs", bib_p, "--out", cc_dir])
+        cc_dr = os.path.join(td, "cc_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(cc_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", cc_dr])
+        cc_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(cc_dir, "manuscript.json"), dedup_p, cc_dr, "--pedantic"], expect_rc=1))
+        assert any(e["code"] == "caption_or_heading_citation" for e in cc_qa["errors"])
+
+        # 38. "对得上": topic mismatch sentence (CRISPR gene editing citing Attention Is All You Need) emits topic_alignment_warning
+        tm_md = os.path.join(td, "tm.md")
+        open(tm_md, "w", encoding="utf-8").write("CRISPR genome editing efficiency in mammalian hepatocytes depends on chromatin accessibility \\cite{vaswani_preprint}.")
+        tm_dir = os.path.join(td, "tm_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", tm_md, "--refs", bib_p, "--out", tm_dir])
+        tm_dr = os.path.join(td, "tm_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(tm_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", tm_dr])
+        tm_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(tm_dir, "manuscript.json"), dedup_p, tm_dr, "--strict"]))
+        assert any(w["code"] == "topic_alignment_warning" for w in tm_qa["warnings"]), tm_qa
+
+        # 39. suggest subcommand recommends circKcnt2/ILC3 paper for uncited claim and skips Figure caption
+        sug_md = os.path.join(td, "sug.md")
+        open(sug_md, "w", encoding="utf-8").write("Figure 1: Schematic diagram.\n\nPrevious studies demonstrated that circular RNA circKcnt2 inhibits ILC3 activation.")
+        sug_dir = os.path.join(td, "sug_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", sug_md, "--refs", bib_p, "--out", sug_dir])
+        sug_out = json.loads(run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "suggest", "--manuscript", os.path.join(sug_dir, "manuscript.json"), "--library", dedup_p]))
+        assert len(sug_out["suggestions"]) == 1 and sug_out["suggestions"][0]["candidates"][0]["raw_id"] == "liu2020_a", sug_out
+
+        # 40. Year-gap guard: same author + high title similarity but >3 years apart without DOI must NOT merge
+        yg_lib = os.path.join(td, "yg_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "y1", "authors": ["Benyu Liu"], "title": "Circular RNA regulation of intestinal ILC3 activation", "year": "2016", "venue": "Immunity", "doi": ""},
+            {"raw_id": "y2", "authors": ["Benyu Liu"], "title": "Circular RNA regulation of intestinal ILC3 activation", "year": "2022", "venue": "Immunity", "doi": ""},
+        ]}, open(yg_lib, "w", encoding="utf-8"))
+        yg_ded = os.path.join(td, "yg_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", yg_lib, "--out", yg_ded])
+        assert len(json.load(open(yg_ded, encoding="utf-8"))["entries"]) == 2
+
+        # 41. P0-1: --strict is NO LONGER a no-op; strict promotes caption_or_heading_citation & topic_alignment_warning to errors
+        strict_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(cc_dir, "manuscript.json"), dedup_p, cc_dr, "--strict"], expect_rc=1))
+        assert any(e["code"] == "caption_or_heading_citation" for e in strict_qa["errors"])
+
+        # 42. P0-2: canonical_id spoofing (keep valid REF001 but fabricate title/year/doi) MUST fail fabricated_doi_or_ref
+        check_err(lambda d: d["references"][0].update({"title": "A Completely Fabricated Title About Quantum Gravity", "year": "2024", "doi": "10.9999/fabricated.2024.0001"}), "fabricated_doi_or_ref")
+
+        # 43. P0-3: Chinese manuscript without spaces after '。' splits into 4 sentences & detects Chinese topic mismatch under --strict
+        zh_md = os.path.join(td, "zh_ms.md")
+        open(zh_md, "w", encoding="utf-8").write(
+            "环状RNA在肠道免疫调节中发挥重要作用\\cite{liu2020_a}。"
+            "然而基因组CRISPR编辑效率受限于染色质可及性\\cite{vaswani_preprint}。"
+            "已有研究表明该调控通路有待深入探索。"
+        )
+        zh_dir = os.path.join(td, "zh_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", zh_md, "--refs", bib_p, "--out", zh_dir])
+        zh_ms = json.load(open(os.path.join(zh_dir, "manuscript.json"), encoding="utf-8"))
+        assert zh_ms["sentences_count"] == 3 and zh_ms["sentences"][2]["needs_citation_hint"] is True, zh_ms
+        zh_dr = os.path.join(td, "zh_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(zh_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", zh_dr])
+        zh_qa = json.loads(run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(zh_dir, "manuscript.json"), dedup_p, zh_dr, "--strict"], expect_rc=1))
+        assert any(e["code"] == "topic_alignment_warning" for e in zh_qa["errors"]), zh_qa
+
+        # 44. P0-4: Manuscript tail References maps [1]/[2] by title/DOI even when .bib order is reversed!
+        rev_ms = os.path.join(td, "rev_ms.md")
+        open(rev_ms, "w", encoding="utf-8").write(
+            "Transformer attention was proposed in [1]. circKcnt2 inhibits ILC3 activation [2].\n\n"
+            "## References\n\n"
+            "[1] Vaswani et al. Attention Is All You Need. NeurIPS (2017). DOI: 10.5555/3295222.3295349\n"
+            "[2] Liu et al. An inducible circular RNA circKcnt2 inhibits ILC3 activation. Nat Commun (2020).\n"
+        )
+        rev_dir = os.path.join(td, "rev_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", rev_ms, "--refs", bib_p, "--out", rev_dir])
+        rev_dr = os.path.join(td, "rev_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(rev_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", rev_dr])
+        rev_d = json.load(open(rev_dr, encoding="utf-8"))
+        assert "Attention" in rev_d["references"][0]["title"] and "circKcnt2" in rev_d["references"][1]["title"], rev_d["references"]
+
+        # 45. P1-1: Preprint cross-DOI merge (arXiv DOI vs NeurIPS DOI with same title & author) merges cleanly
+        pp_lib = os.path.join(td, "pp_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "ax", "entry_type": "preprint", "authors": ["Ashish Vaswani"], "title": "Attention Is All You Need", "year": "2017", "venue": "arXiv", "doi": "10.48550/arXiv.1706.03762"},
+            {"raw_id": "np", "entry_type": "inproceedings", "authors": ["Ashish Vaswani"], "title": "Attention Is All You Need", "year": "2017", "venue": "NeurIPS", "doi": "10.5555/3295222.3295349"},
+        ]}, open(pp_lib, "w", encoding="utf-8"))
+        pp_ded = os.path.join(td, "pp_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", pp_lib, "--out", pp_ded])
+        pp_d = json.load(open(pp_ded, encoding="utf-8"))
+        assert len(pp_d["entries"]) == 1 and pp_d["entries"][0]["doi"] == "10.5555/3295222.3295349", pp_d
+
+        # 46. P1-2 & P1-3: Chinese title bigram dedup + colitis vs colitis-associated cancer non-merge
+        cn_lib = os.path.join(td, "cn_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "cn1", "authors": ["张三"], "title": "环状RNA调控ILC3细胞活化的机制研究", "year": "2021", "venue": "科学通报", "doi": ""},
+            {"raw_id": "cn2", "authors": ["张三"], "title": "环状RNA调控ILC3细胞活化的机制", "year": "2021", "venue": "科学通报", "doi": ""},
+            {"raw_id": "ca1", "authors": ["Benyu Liu"], "title": "Circular RNA circKcnt2 inhibits ILC3 activation in colitis", "year": "2020", "venue": "Nat", "doi": ""},
+            {"raw_id": "ca2", "authors": ["Benyu Liu"], "title": "Circular RNA circKcnt2 inhibits ILC3 activation in colitis-associated cancer", "year": "2020", "venue": "Cell", "doi": ""},
+        ]}, open(cn_lib, "w", encoding="utf-8"))
+        cn_ded = os.path.join(td, "cn_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", cn_lib, "--out", cn_ded])
+        cn_d = json.load(open(cn_ded, encoding="utf-8"))
+        assert len(cn_d["entries"]) == 3 and len(cn_d["non_merge_decisions"]) >= 1, cn_d
+
+        # 47. P1-4: Author order reversed (same title >=0.90 & overlapping surnames) still merges
+        ao_lib = os.path.join(td, "ao_lib.json")
+        json.dump({"entries": [
+            {"raw_id": "ao1", "authors": ["Benyu Liu", "Zusen Fan"], "title": "IL-7Ralpha glutamylation promotes group 3 ILC development", "year": "2017", "venue": "Nat Commun", "doi": ""},
+            {"raw_id": "ao2", "authors": ["Zusen Fan", "Benyu Liu"], "title": "IL-7Ralpha glutamylation promotes group 3 ILC development", "year": "2017", "venue": "Nat Commun", "doi": ""},
+        ]}, open(ao_lib, "w", encoding="utf-8"))
+        ao_ded = os.path.join(td, "ao_ded.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "dedup", "--library", ao_lib, "--out", ao_ded])
+        assert len(json.load(open(ao_ded, encoding="utf-8"))["entries"]) == 1
+
+        # 48. P1-5: Ambiguous author-year (Liu, 2020) when 2 Liu 2020 papers exist -> unresolved_citations + strict rc=1
+        amb_md = os.path.join(td, "amb.md")
+        open(amb_md, "w", encoding="utf-8").write("Prior work reported this effect (Liu, 2020).")
+        amb_dir = os.path.join(td, "amb_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", amb_md, "--refs", bib_p, "--out", amb_dir])
+        amb_dr = os.path.join(td, "amb_dr.json")
+        run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(amb_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", amb_dr])
+        assert len(json.load(open(amb_dr, encoding="utf-8"))["unresolved_citations"]) == 1
+        run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(amb_dir, "manuscript.json"), dedup_p, amb_dr, "--strict"], expect_rc=1)
+
+        # 49. P1-6: suggest skips sentence that already has citations_found (e.g. [1])
+        sug_has_md = os.path.join(td, "sug_has.md")
+        open(sug_has_md, "w", encoding="utf-8").write("Previous studies demonstrated that circKcnt2 inhibits ILC3 activation [1].")
+        sh_dir = os.path.join(td, "sh_p")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", sug_has_md, "--refs", bib_p, "--out", sh_dir])
+        sh_out = json.loads(run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "suggest", "--manuscript", os.path.join(sh_dir, "manuscript.json"), "--library", dedup_p]))
+        assert len(sh_out["suggestions"]) == 0, sh_out
+
+        # 50. P1-8: Corrupted/truncated PDF returns rc=4 (not unhandled Python traceback)
+        bad_pdf = os.path.join(td, "corrupted.pdf")
+        open(bad_pdf, "wb").write(b"%PDF-1.4\n1 0 obj\n<< /Truncated")
+        run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", bad_pdf, "--out", os.path.join(td, "bp_out")], expect_rc=4)
+
+    print("ALL 50 CITATION-MANAGER REGRESSION & ADVERSARIAL SUITES PASSED!")
     return 0
 
 

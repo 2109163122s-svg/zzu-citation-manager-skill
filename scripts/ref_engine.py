@@ -2,11 +2,13 @@
 """Deterministic Reference Deduplication, Sequential Renumbering, & Style Formatting Engine."""
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True
+
 import argparse
 import json
 import os
 import re
-import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 STYLES_PATH = os.path.join(os.path.dirname(SCRIPT_DIR), "references", "citation_styles.json")
@@ -17,7 +19,19 @@ def norm_title(t: str) -> str:
 
 
 def title_tokens(t: str) -> set[str]:
-    return {w for w in norm_title(t).split() if len(w) >= 2}
+    norm = norm_title(t)
+    toks = {w for w in norm.split() if len(w) >= 2 and not re.search(r"[\u4e00-\u9fff]", w)}
+    # Add CJK character bigrams so Chinese titles have meaningful overlap instead of Jaccard=0
+    cjk_stop = set("的了在是和与及或对基于研究方法机制")
+    for run in re.findall(r"[\u4e00-\u9fff]{2,}", norm):
+        filtered = "".join(ch for ch in run if ch not in cjk_stop)
+        if len(filtered) >= 2:
+            for i in range(len(filtered) - 1):
+                toks.add(filtered[i:i + 2])
+        elif len(run) >= 2:
+            for i in range(len(run) - 1):
+                toks.add(run[i:i + 2])
+    return toks
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -97,31 +111,41 @@ def cmd_dedup(lib_path: str, out_path: str):
 
         for k in kept:
             k_doi = (k.get("doi") or "").strip().lower()
+            sim = jaccard(t_tok, title_tokens(k.get("title", "")))
+            k_sur = first_author_surname(k)
+            k_a_sur = author_surnames(k)
+            surnames_overlap = (not a_sur or not k_a_sur) or bool(a_sur & k_a_sur)
+            is_preprint_pair = (ent.get("entry_type") == "preprint") or (k.get("entry_type") == "preprint") or ("arxiv" in k_doi) or ("arxiv" in doi)
+
             if doi and k_doi:
                 if doi == k_doi:
                     matched = k
                     basis = f"Exact DOI match ({doi})"
                     break
+                elif is_preprint_pair and sim >= cfg["title_jaccard_min"] and surnames_overlap:
+                    matched = k
+                    basis = f"Preprint-to-published cross-DOI merge (Jaccard={sim:.2f}, {k_doi} vs {doi})"
+                    break
                 else:
-                    # Different non-empty DOIs -> never merge!
-                    if sur and sur == first_author_surname(k):
+                    if sur and (sur == k_sur or surnames_overlap):
                         if len(non_merge) < 100:
-                            non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct DOIs ({k_doi} vs {doi})"})
+                            non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same author surname '{sur or k_sur}' but distinct DOIs ({k_doi} vs {doi})"})
                         else:
                             non_merge_truncated = True
                     continue
-            sim = jaccard(t_tok, title_tokens(k.get("title", "")))
-            k_sur = first_author_surname(k)
-            k_a_sur = author_surnames(k)
-            surnames_overlap = (not a_sur or not k_a_sur) or bool(a_sur & k_a_sur)
-            same_sur = (not cfg["require_same_first_author_surname"]) or (not sur and not k_sur) or (sur == k_sur)
-            if sim >= cfg["title_jaccard_min"] and same_sur and surnames_overlap:
+
+            same_sur = (not cfg["require_same_first_author_surname"]) or (not sur and not k_sur) or (sur == k_sur) or (sim >= 0.90 and surnames_overlap)
+            yr1 = int(ent["year"]) if str(ent.get("year") or "").isdigit() else None
+            yr2 = int(k["year"]) if str(k.get("year") or "").isdigit() else None
+            year_far = bool(yr1 and yr2 and abs(yr1 - yr2) > 3 and not is_preprint_pair)
+            if sim >= cfg["title_jaccard_min"] and same_sur and surnames_overlap and not year_far:
                 matched = k
-                basis = f"Normalized title match (Jaccard={sim:.2f}, surname='{sur}')"
+                basis = f"Normalized title match (Jaccard={sim:.2f}, surname='{sur or k_sur}')"
                 break
-            elif sur and sur == k_sur and 0.20 <= sim < cfg["title_jaccard_min"]:
+            elif (sur == k_sur or surnames_overlap) and (0.20 <= sim < cfg["title_jaccard_min"] or year_far):
                 if len(non_merge) < 100:
-                    non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same first-author surname '{sur}' but distinct works (title Jaccard={sim:.2f})"})
+                    why = f"year gap {yr1} vs {yr2}" if year_far else f"title Jaccard={sim:.2f}"
+                    non_merge.append({"kept_id": k["canonical_id"], "separate_id": rid, "reason": f"Same author surname '{sur or k_sur}' but distinct works ({why})"})
                 else:
                     non_merge_truncated = True
 
@@ -222,8 +246,12 @@ def format_entry(ent: dict, idx: int, style: str) -> str:
     gbt_auths = format_gbt_authors(ent.get("authors") or [])
     vi = f"{year}" + (f", {vol}" if vol else "") + (f"({iss})" if iss else "") + (f": {pgs}" if pgs else "")
     d_str = f" DOI: {doi}." if doi else "."
-    sep = "//" if tag == "[C]" else ". "
-    v_part = f"{venue}, {vi}" if venue else vi
+    if venue:
+        sep = "//" if tag == "[C]" else ". "
+        v_part = f"{venue}, {vi}"
+    else:
+        sep = ". "
+        v_part = vi
     return f"[{idx}] {gbt_auths}. {title}{tag}{sep}{v_part}{d_str}"
 
 
@@ -243,16 +271,84 @@ def compress_nums(nums: list[int]) -> str:
     return "[" + ",".join(ranges) + "]"
 
 
+def format_apa_intext(cids: list[str], by_cid: dict[str, dict]) -> str:
+    seen = []
+    for c in cids:
+        if c not in seen:
+            seen.append(c)
+    parts = []
+    for cid in seen:
+        ent = by_cid.get(cid) or {}
+        auths = ent.get("authors") or []
+        yr = ent.get("year") or "n.d."
+        if not auths:
+            parts.append(f"{cid}, {yr}")
+        else:
+            sur = first_author_surname(ent).capitalize() or auths[0].split(",")[0].strip()
+            if len(auths) == 1:
+                parts.append(f"{sur}, {yr}")
+            elif len(auths) == 2:
+                sur2 = auths[1].split(",")[0].strip() if "," in auths[1] else auths[1].split()[-1].strip()
+                parts.append(f"{sur} & {sur2}, {yr}")
+            else:
+                parts.append(f"{sur} et al., {yr}")
+    return "(" + "; ".join(parts) + ")"
+
+
+def match_author_year_token(token: str, entries: list[dict]) -> tuple[str | None, list[str]]:
+    """Match 'Vaswani et al., 2017' or 'Liu & Fan, 2020' to canonical_id; flag ambiguity if >1 match."""
+    ym = re.search(r"(19\d{2}|20[0-2]\d)", token)
+    if not ym:
+        return None, []
+    yr = ym.group(1)
+    sur_part = token[:ym.start()].strip(" ,.;&")
+    sur_m = re.match(r"^([A-Za-z\u4e00-\u9fff'\-]+)", sur_part)
+    if not sur_m:
+        return None, []
+    sur = sur_m.group(1).lower()
+    cands = [
+        e.get("canonical_id", e["raw_id"])
+        for e in entries
+        if str(e.get("year") or "").startswith(yr) and (first_author_surname(e) == sur or sur in author_surnames(e))
+    ]
+    if len(cands) == 1:
+        return cands[0], []
+    if len(cands) > 1:
+        return None, cands
+    return None, []
+
+
+def match_orig_ref_text(raw_ref_text: str, entries: list[dict]) -> str | None:
+    """Map manuscript tail reference string '[N] ...' to canonical_id via DOI or title overlap."""
+    doi_m = re.search(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", raw_ref_text)
+    if doi_m:
+        d = doi_m.group(1).rstrip(".").lower()
+        for e in entries:
+            if (e.get("doi") or "").strip().lower() == d:
+                return e.get("canonical_id", e["raw_id"])
+    r_toks = title_tokens(raw_ref_text)
+    best_cid, best_ov = None, 0.0
+    for e in entries:
+        t_toks = title_tokens(e.get("title") or "")
+        if not t_toks:
+            continue
+        ov = len(r_toks & t_toks) / len(t_toks)
+        if ov >= 0.55 and ov > best_ov:
+            best_ov = ov
+            best_cid = e.get("canonical_id", e["raw_id"])
+    return best_cid
+
+
 def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
     ms = json.load(open(ms_path, encoding="utf-8"))
     lib = json.load(open(lib_path, encoding="utf-8"))
     entries = lib.get("entries", [])
     ref_map = lib.get("ref_map") or {e["raw_id"]: e.get("canonical_id", e["raw_id"]) for e in entries}
     by_cid = {e.get("canonical_id", e["raw_id"]): e for e in entries}
-    # Fallback numeric index map (1-based original order)
     by_orig_idx = lib.get("orig_index_map") or {str(i): e.get("canonical_id", e["raw_id"]) for i, e in enumerate(entries, 1)}
+    ms_orig_refs = ms.get("orig_references") or {}
 
-    order = []  # list of canonical_ids in first-appearance order
+    order = []
     cid_to_num = {}
 
     def assign(cid: str) -> int:
@@ -260,6 +356,12 @@ def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
             order.append(cid)
             cid_to_num[cid] = len(order)
         return cid_to_num[cid]
+
+    cite_pat = re.compile(
+        r"\\cite[a-zA-Z]*\{([^}]+)\}"
+        r"|\[\s*(\d+(?:\s*[,–\-−]\s*\d+)*)\s*\]"
+        r"|\(([A-Z][A-Za-z'\-]+(?:\s+(?:et\s+al\.|&\s*[A-Z][A-Za-z'\-]+))?,?\s*(?:19\d{2}|20[0-2]\d)[a-z]?(?:\s*;\s*[A-Z][A-Za-z'\-]+(?:\s+(?:et\s+al\.|&\s*[A-Z][A-Za-z'\-]+))?,?\s*(?:19\d{2}|20[0-2]\d)[a-z]?)*)\)"
+    )
 
     edits = []
     unresolved_citations = []
@@ -271,43 +373,76 @@ def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
         def repl_combined(m):
             if m.group(1) is not None:
                 keys = [k.strip() for k in m.group(1).split(",") if k.strip()]
-                nums = []
-                missing_k = []
+                cids, missing_k = [], []
                 for k in keys:
                     cid = ref_map.get(k, k)
                     if cid in by_cid:
-                        nums.append(assign(cid))
+                        assign(cid)
+                        cids.append(cid)
                     else:
                         missing_k.append(k)
                 if missing_k:
                     unresolved_citations.append({"sent_id": s["sent_id"], "raw_cite": m.group(0), "missing_keys": missing_k})
-                if nums and not missing_k:
-                    changed_reasons.append(f"Resolved LaTeX citation(s) {keys} to sequential {compress_nums(nums)}")
-                    return compress_nums(nums)
-                if nums and missing_k:
+                if cids and not missing_k:
+                    out_txt = format_apa_intext(cids, by_cid) if style == "apa" else compress_nums([cid_to_num[c] for c in cids])
+                    changed_reasons.append(f"Resolved LaTeX citation(s) {keys} to {out_txt}")
+                    return out_txt
+                if cids and missing_k:
                     changed_reasons.append(f"Partially resolved LaTeX citation(s) {keys}; unresolved={missing_k}")
                 return m.group(0)
-            inner = m.group(2)
-            raw_nums = []
-            for part in re.split(r"\s*,\s*", inner):
-                if re.match(r"^\d+\s*[–\-−]\s*\d+$", part):
-                    a, b = [int(x) for x in re.split(r"\s*[–\-−]\s*", part)]
-                    raw_nums.extend(range(a, b + 1))
-                elif part.isdigit():
-                    raw_nums.append(int(part))
-            mapped = []
-            for rn in raw_nums:
-                cid = by_orig_idx.get(str(rn))
-                if cid:
-                    mapped.append(assign(cid))
-            if mapped:
-                out_s = compress_nums(mapped)
+
+            if m.group(2) is not None:
+                inner = m.group(2)
+                raw_nums = []
+                for part in re.split(r"\s*,\s*", inner):
+                    if re.match(r"^\d+\s*[–\-−]\s*\d+$", part):
+                        a, b = [int(x) for x in re.split(r"\s*[–\-−]\s*", part)]
+                        raw_nums.extend(range(a, b + 1))
+                    elif part.isdigit():
+                        raw_nums.append(int(part))
+                cids, missing_nums = [], []
+                for rn in raw_nums:
+                    cid = None
+                    if str(rn) in ms_orig_refs:
+                        cid = match_orig_ref_text(ms_orig_refs[str(rn)], entries)
+                    if not cid:
+                        cid = by_orig_idx.get(str(rn))
+                    if cid and cid in by_cid:
+                        assign(cid)
+                        cids.append(cid)
+                    else:
+                        missing_nums.append(rn)
+                if missing_nums:
+                    unresolved_citations.append({"sent_id": s["sent_id"], "raw_cite": m.group(0), "missing_keys": [f"[{n}]" for n in missing_nums]})
+                if cids and not missing_nums:
+                    out_s = format_apa_intext(cids, by_cid) if style == "apa" else compress_nums([cid_to_num[c] for c in cids])
+                    if out_s != m.group(0):
+                        changed_reasons.append(f"Renumbered/formatted {m.group(0)} -> {out_s}")
+                    return out_s
+                return m.group(0)
+
+            ay_inner = m.group(3) or ""
+            ay_parts = [p.strip() for p in ay_inner.split(";") if p.strip()]
+            cids, missing_ay = [], []
+            for p in ay_parts:
+                cid, ambig_cands = match_author_year_token(p, entries)
+                if ambig_cands:
+                    missing_ay.append(f"{p} (ambiguous: {ambig_cands})")
+                elif cid and cid in by_cid:
+                    assign(cid)
+                    cids.append(cid)
+                else:
+                    missing_ay.append(p)
+            if missing_ay:
+                unresolved_citations.append({"sent_id": s["sent_id"], "raw_cite": m.group(0), "missing_keys": missing_ay})
+            if cids and not missing_ay:
+                out_s = format_apa_intext(cids, by_cid) if style == "apa" else compress_nums([cid_to_num[c] for c in cids])
                 if out_s != m.group(0):
-                    changed_reasons.append(f"Renumbered/normalized {m.group(0)} -> {out_s}")
+                    changed_reasons.append(f"Converted author-year {m.group(0)} -> {out_s}")
                 return out_s
             return m.group(0)
 
-        upd = re.sub(r"\\cite[a-zA-Z]*\{([^}]+)\}|\[\s*(\d+(?:\s*[,–\-−]\s*\d+)*)\s*\]", repl_combined, orig)
+        upd = cite_pat.sub(repl_combined, orig)
         reason_str = "; ".join(changed_reasons)
         if upd != orig and not reason_str:
             reason_str = "Normalized citation formatting"
@@ -351,6 +486,55 @@ def cmd_renumber(ms_path: str, lib_path: str, style: str, out_path: str):
     return 0
 
 
+def cmd_suggest(ms_path: str, lib_path: str, out_path: str | None = None):
+    """Recommend candidate references for [NEEDS_CITE_HINT] sentences; skip captions/headings."""
+    ms = json.load(open(ms_path, encoding="utf-8"))
+    lib = json.load(open(lib_path, encoding="utf-8"))
+    entries = lib.get("entries", [])
+    stop = {"with", "that", "this", "from", "were", "have", "been", "into", "more", "than", "their", "studies", "previous", "prior", "shown", "reported"}
+    caption_re = re.compile(r"^(?:#+\s+|(?:Figure|Fig\.?|Table|Tab\.?|图|表)\s*\d+)", re.I)
+
+    suggestions = []
+    for s in ms.get("sentences", []):
+        orig = s.get("original") or ""
+        if caption_re.match(orig.strip()):
+            continue
+        cf = s.get("citations_found") or {}
+        if any(cf.get(k) for k in ("bracket", "latex", "author_year")) or s.get("existing_cites"):
+            continue
+        s_toks = title_tokens(orig) - stop
+        if not s.get("needs_citation_hint") and not s.get("needs_cite_hint") and len(s_toks) < 5:
+            continue
+        scored = []
+        for e in entries:
+            e_txt = f"{e.get('title','')} {e.get('venue','')} {' '.join(e.get('authors') or [])}"
+            e_toks = title_tokens(e_txt) - stop
+            ov = sorted(s_toks & e_toks)
+            if ov:
+                scored.append((len(ov), ov, e))
+        scored.sort(key=lambda x: -x[0])
+        suggestions.append({
+            "sent_id": s["sent_id"],
+            "sentence": orig[:140],
+            "candidates": [
+                {
+                    "canonical_id": item[2].get("canonical_id", item[2]["raw_id"]),
+                    "raw_id": item[2].get("raw_id"),
+                    "title": item[2].get("title"),
+                    "overlap_keywords": item[1][:8],
+                    "score": item[0],
+                }
+                for item in scored[:3]
+            ],
+        })
+    payload = {"schema": "weekly-skill.cite_suggestions/1", "suggestions": suggestions}
+    if out_path:
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+        json.dump(payload, open(out_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -364,6 +548,11 @@ def main(argv=None):
     pr.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee"])
     pr.add_argument("--out", required=True)
 
+    ps = sub.add_parser("suggest")
+    ps.add_argument("--manuscript", required=True)
+    ps.add_argument("--library", required=True)
+    ps.add_argument("--out", default=None)
+
     pf = sub.add_parser("format")
     pf.add_argument("--library", required=True)
     pf.add_argument("--style", default="gbt7714", choices=["gbt7714", "apa", "ieee"])
@@ -373,6 +562,8 @@ def main(argv=None):
         return cmd_dedup(a.library, a.out)
     if a.cmd == "renumber":
         return cmd_renumber(a.manuscript, a.library, a.style, a.out)
+    if a.cmd == "suggest":
+        return cmd_suggest(a.manuscript, a.library, a.out)
     if a.cmd == "format":
         lib = json.load(open(a.library, encoding="utf-8"))
         out = [format_entry(e, i, a.style) for i, e in enumerate(lib.get("entries", []), 1)]

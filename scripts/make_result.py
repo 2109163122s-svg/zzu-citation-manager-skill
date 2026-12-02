@@ -2,6 +2,9 @@
 """Contract-complete result.json & formatted bibliography / cited manuscript exporter."""
 from __future__ import annotations
 
+import sys
+sys.dont_write_bytecode = True
+
 import argparse
 import json
 import os
@@ -211,6 +214,41 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         "verification": {"checks": checks},
     }
 
+    claim_citation_matrix = [
+        {
+            "sent_id": e.get("sent_id"),
+            "section": e.get("section"),
+            "claim_text": e.get("updated"),
+            "edit_type": e.get("edit_type"),
+            "reason": e.get("reason") or "unchanged",
+        }
+        for e in edits
+    ]
+    page_evidence_map = [
+        {
+            "seq_num": r.get("seq_num"),
+            "canonical_id": r.get("canonical_id"),
+            "source_file": r.get("source_file"),
+            "doi": r.get("doi") or None,
+            "title": r.get("title"),
+        }
+        for r in refs
+    ]
+    human_confirm_items = list(answers.get("human_confirm") or [])
+    for uc in unresolved:
+        human_confirm_items.append(f"Unresolved/ambiguous citation in {uc.get('sent_id')}: {uc.get('raw_cite')} -> {uc.get('missing_keys')}")
+    for nr in not_rep:
+        human_confirm_items.append(f"Ref [{nr.get('seq_num')}] missing metadata: {nr.get('missing_fields')}")
+
+    coverage_stats = {
+        "sentences_total": len(ms.get("sentences") or []),
+        "cited_references": len(refs),
+        "unused_library_entries": len(unused_entries),
+        "dedup_merged_count": len(draft.get("dedup_log") or []),
+        "non_merge_count": len(draft.get("non_merge_decisions") or []),
+        "grounded_refs_rate": (qa or {}).get("metrics", {}).get("grounded_refs_rate"),
+    }
+
     contract = extract_contract_fields(case)
     alias_map = {
         "cited_manuscript": cited_text,
@@ -219,6 +257,10 @@ def cmd_finalize(case_path: str, ms_path: str | None, lib_path: str | None, draf
         "bibliography": formatted_bib,
         "dedup_log": res["dedup_log"],
         "change_log": edits,
+        "claim_citation_matrix": claim_citation_matrix,
+        "page_evidence_map": page_evidence_map,
+        "human_confirm": human_confirm_items,
+        "coverage_stats": coverage_stats,
         "unresolved": unresolved,
         "unused_entries": unused_entries,
         "notes": answers.get("notes") or res["status_reason"],

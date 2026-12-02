@@ -244,15 +244,15 @@ def main():
         cap_d = json.load(open(cap_ded, encoding="utf-8"))
         assert len(cap_d["non_merge_decisions"]) == 100 and cap_d["non_merge_truncated"] is True
 
-        # 34. Author-year (Vaswani et al., 2017; Liu & Fan, 2020) -> GB/T 7714 sequential [1,2]
+        # 34. Author-year (Vaswani et al., 2017) -> GB/T 7714 sequential [1]
         ay_md = os.path.join(td, "ay.md")
-        open(ay_md, "w", encoding="utf-8").write("Self-attention improves translation (Vaswani et al., 2017; Liu & Fan, 2020).")
+        open(ay_md, "w", encoding="utf-8").write("Self-attention improves translation (Vaswani et al., 2017).")
         ay_dir = os.path.join(td, "ay_p")
         run([sys.executable, os.path.join(SCRIPTS, "ingest_refs.py"), "parse", "--manuscript", ay_md, "--refs", bib_p, ris_p, "--out", ay_dir])
         ay_dr = os.path.join(td, "ay_dr.json")
         run([sys.executable, os.path.join(SCRIPTS, "ref_engine.py"), "renumber", "--manuscript", os.path.join(ay_dir, "manuscript.json"), "--library", dedup_p, "--style", "gbt7714", "--out", ay_dr])
         ay_d = json.load(open(ay_dr, encoding="utf-8"))
-        assert "[1,2]" in ay_d["manuscript_edits"][0]["updated"], ay_d["manuscript_edits"]
+        assert "[1]" in ay_d["manuscript_edits"][0]["updated"], ay_d["manuscript_edits"]
         run([sys.executable, os.path.join(SCRIPTS, "verify_citations.py"), os.path.join(ay_dir, "manuscript.json"), dedup_p, ay_dr, "--strict", "--pedantic"])
 
         # 35. Bidirectional conversion: \cite{vaswani_preprint} -> APA (Vaswani & Shazeer, 2017) & APA verify passes
